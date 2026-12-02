@@ -41,6 +41,18 @@ type PaymentFormValues = z.infer<typeof paymentSchema>
 
 const todayStr = () => new Date().toISOString().split('T')[0]
 
+// Returns "YYYY-MM-DD" for the first day of the current month
+const currentMonthStart = () => {
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split('T')[0]
+}
+
+// Returns "YYYY-MM-DD" for the last day of the current month
+const currentMonthEnd = () => {
+  const d = new Date()
+  return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().split('T')[0]
+}
+
 // ---- Employee Form Modal ----
 function EmployeeFormModal({
   employee,
@@ -287,7 +299,28 @@ function PaymentFormModal({
 }
 
 // ---- Summary Cards ----
-function SummaryCards({ summary, loading }: { summary: PaymentSummary | null; loading: boolean }) {
+function SummaryCards({ summary, loading, fromDate, toDate }: {
+  summary: PaymentSummary | null
+  loading: boolean
+  fromDate: string
+  toDate: string
+}) {
+  const isCurrentMonth =
+    fromDate === currentMonthStart() && toDate === currentMonthEnd()
+
+  const rangeLabel = isCurrentMonth
+    ? (() => {
+        const d = new Date()
+        return d.toLocaleString('default', { month: 'long', year: 'numeric' })
+      })()
+    : fromDate && toDate
+      ? `${fromDate} – ${toDate}`
+      : fromDate
+        ? `From ${fromDate}`
+        : toDate
+          ? `Up to ${toDate}`
+          : 'All time'
+
   if (loading) {
     return (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -308,18 +341,23 @@ function SummaryCards({ summary, loading }: { summary: PaymentSummary | null; lo
   ]
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-      {cards.map(({ label, value, icon: Icon, color }) => (
-        <div key={label} className="card flex items-center gap-3">
-          <div className="p-2.5 bg-dark-600 rounded-lg">
-            <Icon size={18} className={color} />
+    <div className="mb-6">
+      <p className="text-xs text-gray-500 mb-2 ml-0.5">
+        Stats for <span className="text-primary-400 font-medium">{rangeLabel}</span>
+      </p>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {cards.map(({ label, value, icon: Icon, color }) => (
+          <div key={label} className="card flex items-center gap-3">
+            <div className="p-2.5 bg-dark-600 rounded-lg">
+              <Icon size={18} className={color} />
+            </div>
+            <div>
+              <p className="text-xs text-gray-500">{label}</p>
+              <p className="text-lg font-bold text-white">{value}</p>
+            </div>
           </div>
-          <div>
-            <p className="text-xs text-gray-500">{label}</p>
-            <p className="text-lg font-bold text-white">{value}</p>
-          </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   )
 }
@@ -434,11 +472,11 @@ export default function EmployeePaymentsPage() {
   const [empLoading, setEmpLoading] = useState(true)
   const [empError, setEmpError] = useState<string | null>(null)
 
-  // Filters
+  // Filters — default to current month so the summary cards show this month only
   const [empSearch, setEmpSearch] = useState('')
   const [filterEmpId, setFilterEmpId] = useState<number | ''>('')
-  const [fromDate, setFromDate] = useState('')
-  const [toDate, setToDate] = useState('')
+  const [fromDate, setFromDate] = useState(currentMonthStart)
+  const [toDate, setToDate] = useState(currentMonthEnd)
   const [page, setPage] = useState(1)
   const [empPage, setEmpPage] = useState(1)
 
@@ -563,8 +601,8 @@ export default function EmployeePaymentsPage() {
 
   const clearFilters = () => {
     setFilterEmpId('')
-    setFromDate('')
-    setToDate('')
+    setFromDate(currentMonthStart())
+    setToDate(currentMonthEnd())
     setPage(1)
   }
 
@@ -614,7 +652,7 @@ export default function EmployeePaymentsPage() {
       {activeView === 'payments' && (
         <>
           {/* Summary cards */}
-          <SummaryCards summary={summary} loading={summaryLoading} />
+          <SummaryCards summary={summary} loading={summaryLoading} fromDate={fromDate} toDate={toDate} />
 
           {/* Summary breakdown */}
           <SummaryBreakdown summary={summary} />
@@ -644,7 +682,7 @@ export default function EmployeePaymentsPage() {
                 <input type="date" className="input text-sm" value={toDate} min={fromDate || undefined} max={todayStr()} onChange={(e) => { setToDate(e.target.value); setPage(1) }} />
               </div>
               <div className="flex items-end">
-                {(filterEmpId || fromDate || toDate) ? (
+                {(filterEmpId || fromDate !== currentMonthStart() || toDate !== currentMonthEnd()) ? (
                   <button onClick={clearFilters} className="btn-ghost text-sm w-full">
                     <X size={14} /> Clear Filters
                   </button>
