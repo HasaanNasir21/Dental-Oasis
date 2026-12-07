@@ -363,15 +363,33 @@ function SummaryCards({ summary, loading, fromDate, toDate }: {
 }
 
 // ---- Summary Breakdown ----
-function SummaryBreakdown({ summary }: { summary: PaymentSummary | null }) {
+function SummaryBreakdown({
+  summary,
+  allTimeSummary,
+  allTimeSummaryLoading,
+  onMonthlyTabActive,
+}: {
+  summary: PaymentSummary | null
+  allTimeSummary: PaymentSummary | null
+  allTimeSummaryLoading: boolean
+  onMonthlyTabActive: () => void
+}) {
   const [activeTab, setActiveTab] = useState<'daily' | 'weekly' | 'monthly' | 'employee'>('daily')
 
   if (!summary || summary.total_count === 0) return null
 
+  const handleTabClick = (key: typeof activeTab) => {
+    setActiveTab(key)
+    if (key === 'monthly') onMonthlyTabActive()
+  }
+
+  // For the monthly tab we always show all-time totals (fetched without date filter).
+  const monthlyData = allTimeSummary?.monthly_totals ?? summary.monthly_totals
+
   const tabs = [
     { key: 'daily' as const, label: 'Daily', count: summary.daily_totals.length },
     { key: 'weekly' as const, label: 'Weekly', count: summary.weekly_totals.length },
-    { key: 'monthly' as const, label: 'Monthly', count: summary.monthly_totals.length },
+    { key: 'monthly' as const, label: 'Monthly', count: allTimeSummary ? allTimeSummary.monthly_totals.length : summary.monthly_totals.length },
     { key: 'employee' as const, label: 'By Employee', count: summary.employee_totals.length },
   ]
 
@@ -381,7 +399,7 @@ function SummaryBreakdown({ summary }: { summary: PaymentSummary | null }) {
         {tabs.map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
+            onClick={() => handleTabClick(tab.key)}
             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
               activeTab === tab.key
                 ? 'bg-primary-600 text-white'
@@ -393,7 +411,7 @@ function SummaryBreakdown({ summary }: { summary: PaymentSummary | null }) {
         ))}
       </div>
 
-      <div className="max-h-[280px] overflow-y-auto">
+      <div className="max-h-[320px] overflow-y-auto">
         {activeTab === 'daily' && (
           <div className="space-y-1.5">
             {summary.daily_totals.map((d) => (
@@ -424,17 +442,26 @@ function SummaryBreakdown({ summary }: { summary: PaymentSummary | null }) {
 
         {activeTab === 'monthly' && (
           <div className="space-y-1.5">
-            {summary.monthly_totals.map((m) => (
-              <div key={`${m.year}-${m.month}`} className="flex items-center justify-between py-2 px-3 bg-dark-600 rounded-lg text-sm">
-                <span className="text-gray-300">
-                  {new Date(m.year, m.month - 1).toLocaleDateString('en-PK', { year: 'numeric', month: 'long' })}
-                </span>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs text-gray-500">{m.count} payment{m.count !== 1 ? 's' : ''}</span>
-                  <span className="font-semibold text-green-400">Rs. {m.total.toLocaleString('en-PK')}</span>
-                </div>
+            {allTimeSummaryLoading ? (
+              <div className="flex items-center justify-center py-6">
+                <LoadingSpinner size="sm" />
+                <span className="ml-2 text-sm text-gray-400">Loading all monthly totals…</span>
               </div>
-            ))}
+            ) : monthlyData.length === 0 ? (
+              <p className="text-sm text-gray-500 text-center py-4">No monthly data available.</p>
+            ) : (
+              monthlyData.map((m) => (
+                <div key={`${m.year}-${m.month}`} className="flex items-center justify-between py-2 px-3 bg-dark-600 rounded-lg text-sm">
+                  <span className="text-gray-300">
+                    {new Date(m.year, m.month - 1).toLocaleDateString('en-PK', { year: 'numeric', month: 'long' })}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-gray-500">{m.count} payment{m.count !== 1 ? 's' : ''}</span>
+                    <span className="font-semibold text-green-400">Rs. {m.total.toLocaleString('en-PK')}</span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
 
@@ -483,6 +510,11 @@ export default function EmployeePaymentsPage() {
   // Summary
   const [summary, setSummary] = useState<PaymentSummary | null>(null)
   const [summaryLoading, setSummaryLoading] = useState(true)
+
+  // All-time summary — fetched without date filters for the Monthly breakdown tab.
+  const [allTimeSummary, setAllTimeSummary] = useState<PaymentSummary | null>(null)
+  const [allTimeSummaryLoading, setAllTimeSummaryLoading] = useState(false)
+  const allTimeSummaryFetched = useRef(false)
 
   // Employee options for dropdown
   const [empOptions, setEmpOptions] = useState<EmployeeOption[]>([])
@@ -537,6 +569,19 @@ export default function EmployeePaymentsPage() {
       .finally(() => setSummaryLoading(false))
   }, [filterEmpId, fromDate, toDate])
 
+  // Load all-time summary (no date filter) — used for the Monthly breakdown tab.
+  // Re-fetched whenever the employee filter changes, or when the Monthly tab is opened.
+  const loadAllTimeSummary = useCallback(() => {
+    setAllTimeSummaryLoading(true)
+    allTimeSummaryFetched.current = true
+    employeeApi.getPaymentSummary({
+      employee_id: filterEmpId || undefined,
+    })
+      .then((r) => { if (r.data) setAllTimeSummary(r.data) })
+      .catch(() => {})
+      .finally(() => setAllTimeSummaryLoading(false))
+  }, [filterEmpId])
+
   // Load employee options
   useEffect(() => {
     employeeApi.listAll()
@@ -549,6 +594,12 @@ export default function EmployeePaymentsPage() {
   useEffect(() => { loadPayments() }, [loadPayments])
   useEffect(() => { loadEmployees() }, [loadEmployees])
   useEffect(() => { loadSummary() }, [loadSummary])
+
+  // Reset all-time summary cache when employee filter changes so stale data isn't shown.
+  useEffect(() => {
+    setAllTimeSummary(null)
+    allTimeSummaryFetched.current = false
+  }, [filterEmpId])
 
   const handleEmpSearchChange = (val: string) => {
     clearTimeout(empSearchTimer.current)
@@ -567,6 +618,7 @@ export default function EmployeePaymentsPage() {
       setDeletePaymentId(null)
       loadPayments()
       loadSummary()
+      if (allTimeSummaryFetched.current) loadAllTimeSummary()
     } catch (e) {
       showToast(parseApiError(e), 'error')
     } finally {
@@ -655,7 +707,12 @@ export default function EmployeePaymentsPage() {
           <SummaryCards summary={summary} loading={summaryLoading} fromDate={fromDate} toDate={toDate} />
 
           {/* Summary breakdown */}
-          <SummaryBreakdown summary={summary} />
+          <SummaryBreakdown
+            summary={summary}
+            allTimeSummary={allTimeSummary}
+            allTimeSummaryLoading={allTimeSummaryLoading}
+            onMonthlyTabActive={loadAllTimeSummary}
+          />
 
           {/* Filters */}
           <div className="card mb-6">
@@ -829,7 +886,7 @@ export default function EmployeePaymentsPage() {
         <EmployeeFormModal employee={formEmployee} onClose={() => setFormEmployee(undefined)} onSaved={() => { loadEmployees(); loadSummary() }} />
       )}
       {formPayment !== undefined && (
-        <PaymentFormModal payment={formPayment} employees={empOptions} defaultEmployeeId={defaultEmpId} onClose={() => { setFormPayment(undefined); setDefaultEmpId(undefined) }} onSaved={() => { loadPayments(); loadSummary(); loadEmployees() }} />
+        <PaymentFormModal payment={formPayment} employees={empOptions} defaultEmployeeId={defaultEmpId} onClose={() => { setFormPayment(undefined); setDefaultEmpId(undefined) }} onSaved={() => { loadPayments(); loadSummary(); loadEmployees(); if (allTimeSummaryFetched.current) loadAllTimeSummary() }} />
       )}
       <ConfirmModal isOpen={!!deletePaymentId} onClose={() => setDeletePaymentId(null)} onConfirm={handleDeletePayment} title="Delete Payment" message="Are you sure you want to delete this payment record? This action cannot be undone." isLoading={deleting} />
       <ConfirmModal isOpen={!!deleteEmpId} onClose={() => setDeleteEmpId(null)} onConfirm={handleDeleteEmployee} title="Delete Employee" message="Are you sure you want to delete this employee? All their payment records will also be permanently removed. This action cannot be undone." isLoading={deleting} />

@@ -3,11 +3,14 @@
  *
  * A multi-select treatment picker built as a custom checkbox-style dropdown.
  * Allows picking 1–N treatments from the APPOINTMENT_REASONS list.
+ * When "Other" is selected, an inline text field appears so the user can
+ * type a custom treatment name.
  *
  * Usage:
  *   <TreatmentSelect value={treatments} onChange={setTreatments} />
  *
- * The value is a string[] of treatment names (matching AppointmentReason values).
+ * The value is a string[] of treatment names (matching AppointmentReason values,
+ * or a free-text string when the user typed a custom "Other" value).
  */
 
 import React, { useEffect, useRef, useState } from 'react'
@@ -24,6 +27,8 @@ export interface TreatmentSelectProps {
   'aria-label'?: string
 }
 
+const OTHER_LABEL = 'Other'
+
 export default function TreatmentSelect({
   id,
   value,
@@ -33,7 +38,39 @@ export default function TreatmentSelect({
   className = '',
 }: TreatmentSelectProps) {
   const [open, setOpen] = useState(false)
+  const [customText, setCustomText] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
+  const customInputRef = useRef<HTMLInputElement>(null)
+
+  // Derive whether "Other" is in the value list (or a custom string is present
+  // that is not a standard reason — which means user typed their own).
+  const standardReasons = new Set<string>(APPOINTMENT_REASONS)
+
+  // The "Other" slot in value[] is represented as the literal "Other" before
+  // the user types anything, or replaced with the custom string once confirmed.
+  // We detect "customOther" as any value entry that is NOT in APPOINTMENT_REASONS
+  // (or is literally "Other", which the user hasn't replaced yet).
+  const otherSelected = value.some(
+    (v) => v === OTHER_LABEL || !standardReasons.has(v)
+  )
+
+  // Sync local text state with the value passed in (e.g. on initial load from saved data).
+  useEffect(() => {
+    const existing = value.find((v) => v === OTHER_LABEL || !standardReasons.has(v))
+    if (existing && existing !== OTHER_LABEL) {
+      setCustomText(existing)
+    } else if (!existing) {
+      setCustomText('')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Auto-focus custom input when "Other" is selected.
+  useEffect(() => {
+    if (otherSelected && open) {
+      setTimeout(() => customInputRef.current?.focus(), 50)
+    }
+  }, [otherSelected, open])
 
   // Close on outside click
   useEffect(() => {
@@ -58,6 +95,18 @@ export default function TreatmentSelect({
   }, [open])
 
   const toggle = (treatment: AppointmentReason) => {
+    if (treatment === OTHER_LABEL) {
+      if (otherSelected) {
+        // Deselect: remove whatever custom/Other value is in the list.
+        onChange(value.filter((v) => v !== OTHER_LABEL && standardReasons.has(v)))
+        setCustomText('')
+      } else {
+        // Select "Other": add placeholder; user will replace it by typing.
+        onChange([...value, OTHER_LABEL])
+        setCustomText('')
+      }
+      return
+    }
     if (value.includes(treatment)) {
       onChange(value.filter((t) => t !== treatment))
     } else {
@@ -67,7 +116,31 @@ export default function TreatmentSelect({
 
   const remove = (treatment: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    onChange(value.filter((t) => t !== treatment))
+    if (treatment === OTHER_LABEL || !standardReasons.has(treatment)) {
+      onChange(value.filter((v) => v !== OTHER_LABEL && standardReasons.has(v)))
+      setCustomText('')
+    } else {
+      onChange(value.filter((t) => t !== treatment))
+    }
+  }
+
+  // Called as the user types in the custom-other input.
+  const handleCustomChange = (text: string) => {
+    setCustomText(text)
+    // Replace the "Other" placeholder (or previous custom value) in the list.
+    const withoutCustom = value.filter((v) => v !== OTHER_LABEL && standardReasons.has(v))
+    if (text.trim()) {
+      onChange([...withoutCustom, text])
+    } else {
+      // Keep "Other" as placeholder until user types something.
+      onChange([...withoutCustom, OTHER_LABEL])
+    }
+  }
+
+  // Label shown in chips for display.
+  const displayLabel = (t: string) => {
+    if (t === OTHER_LABEL) return 'Other (not set)'
+    return t
   }
 
   return (
@@ -94,7 +167,7 @@ export default function TreatmentSelect({
                 key={t}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary-500/20 text-primary-200 text-xs font-medium"
               >
-                {t}
+                {displayLabel(t)}
                 <button
                   type="button"
                   onClick={(e) => remove(t, e)}
@@ -123,42 +196,75 @@ export default function TreatmentSelect({
           aria-label="Treatment options"
           className="
             absolute z-50 mt-1 w-full bg-dark-700 border border-dark-500
-            rounded-xl shadow-xl overflow-y-auto max-h-56
+            rounded-xl shadow-xl overflow-y-auto max-h-72
           "
         >
           {APPOINTMENT_REASONS.map((treatment) => {
-            const selected = value.includes(treatment)
+            const isOther = treatment === OTHER_LABEL
+            // "Other" is selected if otherSelected; other treatments check normally.
+            const selected = isOther ? otherSelected : value.includes(treatment)
+
             return (
-              <button
-                key={treatment}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => toggle(treatment)}
-                className={`
-                  w-full text-left px-3 py-2 text-sm flex items-center gap-2.5
-                  transition-colors
-                  ${selected
-                    ? 'bg-primary-500/15 text-primary-200'
-                    : 'text-gray-300 hover:bg-dark-600 hover:text-white'
-                  }
-                `}
-              >
-                <span
+              <React.Fragment key={treatment}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => toggle(treatment)}
                   className={`
-                    w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center
+                    w-full text-left px-3 py-2 text-sm flex items-center gap-2.5
                     transition-colors
                     ${selected
-                      ? 'bg-primary-500 border-primary-500'
-                      : 'border-dark-400 bg-transparent'
+                      ? 'bg-primary-500/15 text-primary-200'
+                      : 'text-gray-300 hover:bg-dark-600 hover:text-white'
                     }
                   `}
-                  aria-hidden="true"
                 >
-                  {selected && <Check size={10} strokeWidth={3} className="text-white" />}
-                </span>
-                {treatment}
-              </button>
+                  <span
+                    className={`
+                      w-4 h-4 rounded border flex-shrink-0 flex items-center justify-center
+                      transition-colors
+                      ${selected
+                        ? 'bg-primary-500 border-primary-500'
+                        : 'border-dark-400 bg-transparent'
+                      }
+                    `}
+                    aria-hidden="true"
+                  >
+                    {selected && <Check size={10} strokeWidth={3} className="text-white" />}
+                  </span>
+                  {treatment}
+                </button>
+
+                {/* Inline custom text field — only shown below "Other" when it's selected */}
+                {isOther && otherSelected && (
+                  <div
+                    className="px-3 pb-2 pt-1 bg-primary-500/10"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      ref={customInputRef}
+                      type="text"
+                      className="input text-sm w-full"
+                      placeholder="Describe the treatment…"
+                      value={customText}
+                      onChange={(e) => handleCustomChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          if (customText.trim()) setOpen(false)
+                        }
+                        // Prevent closing dropdown on Escape while typing
+                        if (e.key === 'Escape') e.stopPropagation()
+                      }}
+                      aria-label="Custom treatment name"
+                    />
+                    <p className="text-xs text-gray-500 mt-1">
+                      Type a treatment name, then press Enter or click outside to confirm.
+                    </p>
+                  </div>
+                )}
+              </React.Fragment>
             )
           })}
         </div>
