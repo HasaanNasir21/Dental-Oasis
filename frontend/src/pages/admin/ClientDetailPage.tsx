@@ -10,7 +10,7 @@ import {
 import { clientApi } from '../../services/clientApi'
 import { monthlyPaymentApi } from '../../services/monthlyPaymentApi'
 import type { Appointment, Client, MonthlyPaymentSummary } from '../../types'
-import { APPOINTMENT_REASONS, APPOINTMENT_STATUSES } from '../../types'
+import { APPOINTMENT_STATUSES } from '../../types'
 import { PageLoader } from '../../components/ui/LoadingSpinner'
 import LoadingSpinner from '../../components/ui/LoadingSpinner'
 import ErrorState from '../../components/ui/ErrorState'
@@ -18,13 +18,15 @@ import EmptyState from '../../components/ui/EmptyState'
 import StatusBadge from '../../components/ui/StatusBadge'
 import Modal from '../../components/ui/Modal'
 import TimeSlotSelect from '../../components/ui/TimeSlotSelect'
+import TreatmentSelect from '../../components/ui/TreatmentSelect'
 import TeethSelector from '../../components/admin/TeethSelector'
+import { treatmentsSchema, primaryReasonFor, treatmentLabel } from '../../utils/treatments'
 import { parseApiError, formatDate, formatTime } from '../../utils/errorHandler'
 import { useToast } from '../../context/ToastContext'
 import AppointmentDetailModal from '../../components/admin/AppointmentDetailModal'
 
 const appointmentSchema = z.object({
-  reason: z.string().min(1, 'Reason is required'),
+  treatments: treatmentsSchema,
   appointment_date: z.string().min(1, 'Date is required'),
   appointment_time: z.string().min(1, 'Time is required'),
   status: z.string().min(1),
@@ -75,7 +77,7 @@ function ClientAppointmentForm({
   const { showToast } = useToast()
   const { register, handleSubmit, watch, control, formState: { errors, isSubmitting } } = useForm<AppointmentForm>({
     resolver: zodResolver(appointmentSchema),
-    defaultValues: { reason: 'Checkup', status: 'CONFIRMED', notes: '' },
+    defaultValues: { treatments: [], status: 'CONFIRMED', notes: '' },
   })
   const watchedDate = watch('appointment_date')
 
@@ -86,7 +88,8 @@ function ClientAppointmentForm({
         patient_name: client.name,
         contact_number: client.contact_number,
         address: client.address || undefined,
-        reason: values.reason,
+        reason: primaryReasonFor(values.treatments),
+        treatments: values.treatments,
         status: values.status as Appointment['status'],
         appointment_date: values.appointment_date,
         appointment_time: values.appointment_time,
@@ -105,11 +108,19 @@ function ClientAppointmentForm({
     <Modal isOpen onClose={onClose} title={`New appointment for ${client.name}`} size="md">
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <div>
-          <label className="label" htmlFor="reason">Reason</label>
-          <select id="reason" className="input" {...register('reason')}>
-            {APPOINTMENT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-          {errors.reason && <p className="field-error">{errors.reason.message}</p>}
+          <label className="label" htmlFor="client-treatments">Treatment(s)</label>
+          <Controller
+            name="treatments"
+            control={control}
+            render={({ field }) => (
+              <TreatmentSelect
+                id="client-treatments"
+                value={field.value}
+                onChange={field.onChange}
+              />
+            )}
+          />
+          {errors.treatments && <p className="field-error">{errors.treatments.message}</p>}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -461,7 +472,7 @@ export default function ClientDetailPage() {
                             {appt.appointment_date ? formatDate(appt.appointment_date) : formatDate(appt.created_at)}
                           </td>
                           <td className="py-3 pr-4 text-gray-300">{formatTime(appt.appointment_time)}</td>
-                          <td className="py-3 pr-4 text-gray-300">{appt.reason}</td>
+                          <td className="py-3 pr-4 text-gray-300">{treatmentLabel(appt)}</td>
                           <td className="py-3 pr-4"><StatusBadge status={appt.status} /></td>
                           <td className="py-3 pr-4 text-right">
                             {isInstallment && billable ? (

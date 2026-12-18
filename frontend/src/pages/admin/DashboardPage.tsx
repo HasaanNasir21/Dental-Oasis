@@ -15,15 +15,17 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { dashboardApi } from '../../services/dashboardApi'
 import { appointmentApi } from '../../services/appointmentApi'
 import type { DashboardStats, Appointment, ClinicMonthlyTotals, PaymentLogEntry } from '../../types'
-import { APPOINTMENT_REASONS, APPOINTMENT_STATUSES } from '../../types'
+import { APPOINTMENT_STATUSES } from '../../types'
 import { PageLoader } from '../../components/ui/LoadingSpinner'
 import LoadingSpinner from '../../components/ui/LoadingSpinner'
 import ErrorState from '../../components/ui/ErrorState'
 import StatusBadge from '../../components/ui/StatusBadge'
 import Modal from '../../components/ui/Modal'
 import TimeSlotSelect from '../../components/ui/TimeSlotSelect'
+import TreatmentSelect from '../../components/ui/TreatmentSelect'
 import TeethSelector from '../../components/admin/TeethSelector'
 import AppointmentDetailModal from '../../components/admin/AppointmentDetailModal'
+import { treatmentsSchema, primaryReasonFor, treatmentLabel } from '../../utils/treatments'
 import { parseApiError, formatDate, formatTime } from '../../utils/errorHandler'
 import { getStatusLabel } from '../../utils/statusHelpers'
 import { useToast } from '../../context/ToastContext'
@@ -39,7 +41,7 @@ function openWhatsApp(appt: Appointment) {
     `Assalam-o-Alaikum ${appt.patient_name},`,
     '',
     `This is a reminder that you have an appointment at Dental Oasis today${time ? ` at ${time}` : ''}.`,
-    `Treatment: ${appt.reason}`,
+    `Treatment: ${treatmentLabel(appt)}`,
     '',
     'We look forward to seeing you! If you need to reschedule, please contact us.',
     '',
@@ -79,7 +81,7 @@ function StatCard({
 const newApptSchema = z.object({
   patient_name: z.string().min(2, 'Name must be at least 2 characters'),
   contact_number: z.string().min(7, 'Enter a valid contact number'),
-  reason: z.string().min(1, 'Reason is required'),
+  treatments: treatmentsSchema,
   appointment_date: z.string().min(1, 'Date is required'),
   appointment_time: z.string().min(1, 'Time is required'),
   status: z.string().min(1),
@@ -99,7 +101,7 @@ function NewAppointmentModal({
   const { showToast } = useToast()
   const { register, handleSubmit, watch, control, formState: { errors, isSubmitting } } = useForm<NewApptForm>({
     resolver: zodResolver(newApptSchema),
-    defaultValues: { reason: 'Checkup', status: 'CONFIRMED' },
+    defaultValues: { treatments: [], status: 'CONFIRMED' },
   })
   const watchedDate = watch('appointment_date')
 
@@ -109,7 +111,8 @@ function NewAppointmentModal({
       await appointmentApi.create({
         patient_name: values.patient_name,
         contact_number: values.contact_number,
-        reason: values.reason,
+        reason: primaryReasonFor(values.treatments),
+        treatments: values.treatments,
         appointment_date: values.appointment_date,
         appointment_time: values.appointment_time,
         status: values.status as Appointment['status'],
@@ -141,11 +144,19 @@ function NewAppointmentModal({
         </div>
 
         <div>
-          <label className="label" htmlFor="da-reason">Reason</label>
-          <select id="da-reason" className="input" {...register('reason')}>
-            {APPOINTMENT_REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-          {errors.reason && <p className="field-error">{errors.reason.message}</p>}
+          <label className="label" htmlFor="da-treatments">Treatment(s)</label>
+          <Controller
+            name="treatments"
+            control={control}
+            render={({ field }) => (
+              <TreatmentSelect
+                id="da-treatments"
+                value={field.value}
+                onChange={field.onChange}
+              />
+            )}
+          />
+          {errors.treatments && <p className="field-error">{errors.treatments.message}</p>}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -459,7 +470,7 @@ export default function DashboardPage() {
                       <p className="text-xs text-gray-500">{appt.contact_number}</p>
                     </td>
                     <td className="px-3 py-2.5 text-gray-300 whitespace-nowrap">
-                      {appt.reason}
+                      {treatmentLabel(appt)}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <StatusBadge status={appt.status} />
@@ -521,7 +532,7 @@ export default function DashboardPage() {
               >
                 <div>
                   <p className="text-sm font-medium text-white">{appt.patient_name}</p>
-                  <p className="text-xs text-gray-400">{appt.reason}</p>
+                  <p className="text-xs text-gray-400">{treatmentLabel(appt)}</p>
                 </div>
                 <div className="text-right flex-shrink-0">
                   <p className="text-xs text-gray-300">{formatDate(appt.appointment_date)}</p>
@@ -588,7 +599,7 @@ export default function DashboardPage() {
                         {entry.patient_name}
                       </td>
                       <td className="px-3 py-2.5 text-gray-400 whitespace-nowrap">
-                        {entry.reason}
+                        {treatmentLabel(entry)}
                       </td>
                       <td className="px-3 py-2.5 text-blue-300 whitespace-nowrap">
                         {entry.total_amount != null

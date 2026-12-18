@@ -13,6 +13,7 @@ import AppointmentFiles from './AppointmentFiles'
 import TeethSelector from './TeethSelector'
 import type { Appointment, AppointmentFile } from '../../types'
 import { APPOINTMENT_STATUSES } from '../../types'
+import { treatmentsSchema, primaryReasonFor } from '../../utils/treatments'
 import { parseApiError, formatDate } from '../../utils/errorHandler'
 import { getStatusLabel } from '../../utils/statusHelpers'
 import { useToast } from '../../context/ToastContext'
@@ -29,7 +30,7 @@ const schema = z.object({
   status: z.string(),
   appointment_date: z.string().optional().or(z.literal('')),
   appointment_time: z.string().optional().or(z.literal('')),
-  treatments: z.array(z.string()).min(1, 'Select at least one treatment'),
+  treatments: treatmentsSchema,
   notes: z.string().max(5000).optional().or(z.literal('')),
   total_amount: amountField,
   amount_paid: amountField,
@@ -146,8 +147,10 @@ export default function AppointmentDetailModal({ appointmentId, onClose, onUpdat
         ? parseFloat(values.total_amount)
         : appt.total_amount ?? null
 
-      // Keep reason in sync with the first treatment for backward compatibility
-      const primaryReason = values.treatments[0] ?? appt.reason
+      // Keep reason in sync with the treatments list for backward compatibility.
+      // Free-text ("Other") treatments map to the standard "Other" reason value;
+      // the full list — including custom names — is saved in `treatments`.
+      const primaryReason = primaryReasonFor(values.treatments, appt.reason)
 
       await appointmentApi.update(appt.id, {
         status: values.status as Appointment['status'],

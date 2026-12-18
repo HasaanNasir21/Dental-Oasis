@@ -54,7 +54,8 @@ export default function TreatmentSelect({
     (v) => v === OTHER_LABEL || !standardReasons.has(v)
   )
 
-  // Sync local text state with the value passed in (e.g. on initial load from saved data).
+  // Sync local text state with the value passed in (e.g. when saved data loads
+  // into the form after mount, or when the selection is cleared).
   useEffect(() => {
     const existing = value.find((v) => v === OTHER_LABEL || !standardReasons.has(v))
     if (existing && existing !== OTHER_LABEL) {
@@ -63,7 +64,7 @@ export default function TreatmentSelect({
       setCustomText('')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [value])
 
   // Auto-focus custom input when "Other" is selected.
   useEffect(() => {

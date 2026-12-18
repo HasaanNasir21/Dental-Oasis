@@ -321,6 +321,8 @@ export interface PaymentLogEntry {
   patient_name: string
   appointment_date: string | null
   reason: string
+  /** Multi-treatment list — takes precedence over `reason` for display. */
+  treatments: string[] | null
   total_amount: number | null
   amount_paid: number
   pending_amount: number | null

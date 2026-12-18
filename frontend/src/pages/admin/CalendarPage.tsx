@@ -4,6 +4,7 @@ import { appointmentApi } from '../../services/appointmentApi'
 import type { Appointment } from '../../types'
 import AppointmentDetailModal from '../../components/admin/AppointmentDetailModal'
 import { formatTime } from '../../utils/errorHandler'
+import { treatmentLabel } from '../../utils/treatments'
 import { PageLoader } from '../../components/ui/LoadingSpinner'
 import StatusBadge from '../../components/ui/StatusBadge'
 
@@ -101,7 +102,7 @@ export default function CalendarPage() {
       type="button"
       onClick={() => setSelectedId(appt.id)}
       className="w-full text-left px-1.5 py-0.5 rounded text-xs bg-dark-600 hover:bg-dark-500 transition-colors truncate"
-      title={`${appt.patient_name} — ${appt.reason}`}
+      title={`${appt.patient_name} — ${treatmentLabel(appt)}`}
     >
       <span className="text-primary-300">{appt.appointment_time ? formatTime(appt.appointment_time) : ''}</span>
       <span className="text-gray-300 ml-1">{appt.patient_name}</span>
@@ -213,7 +214,7 @@ export default function CalendarPage() {
                           <div>
                             <p className="text-primary-300 text-sm">{formatTime(appt.appointment_time)}</p>
                             <p className="text-white font-medium">{appt.patient_name}</p>
-                            <p className="text-xs text-gray-400">{appt.reason}</p>
+                            <p className="text-xs text-gray-400">{treatmentLabel(appt)}</p>
                           </div>
                           <StatusBadge status={appt.status} />
                         </button>

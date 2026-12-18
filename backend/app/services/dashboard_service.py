@@ -132,6 +132,7 @@ def get_current_month_payment_log(db: Session) -> List[Dict[str, Any]]:
             "patient_name":     a.patient_name,
             "appointment_date": a.appointment_date.isoformat() if a.appointment_date else None,
             "reason":           a.reason,
+            "treatments":       a.get_treatments(),
             "total_amount":     display_total,
             "amount_paid":      own_paid,
             "pending_amount":   display_pending,

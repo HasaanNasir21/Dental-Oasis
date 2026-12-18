@@ -18,6 +18,38 @@ def validate_contact_number(v: str) -> str:
     return v
 
 
+MAX_TREATMENTS = 15
+MAX_TREATMENT_LEN = 100
+
+
+def _sanitize_treatments(v: Optional[List[str]]) -> Optional[List[str]]:
+    """Clean the admin multi-treatment list.
+
+    Standard AppointmentReason names pass through unchanged. Free-text
+    entries typed via the admin "Other" option are also allowed — they are
+    stored in the appointments.treatments JSON column. Entries are trimmed,
+    de-duplicated (order preserved) and capped.
+    """
+    if v is None:
+        return v
+    cleaned: List[str] = []
+    seen = set()
+    for treatment in v:
+        if not isinstance(treatment, str):
+            raise ValueError("Invalid treatment.")
+        t = treatment.strip()
+        if not t:
+            continue
+        if len(t) > MAX_TREATMENT_LEN:
+            raise ValueError("Treatment names must not exceed 100 characters.")
+        if t not in seen:
+            seen.add(t)
+            cleaned.append(t)
+    if len(cleaned) > MAX_TREATMENTS:
+        raise ValueError("Select at most 15 treatments.")
+    return cleaned
+
+
 def _validate_teeth(v: Optional[List[str]]) -> Optional[List[str]]:
     """Validate FDI tooth numbers (11-18, 21-28, 31-38, 41-48)."""
     if v is None:
@@ -134,20 +166,19 @@ class AppointmentCreate(BaseModel):
     @field_validator("reason")
     @classmethod
     def validate_reason(cls, v: str) -> str:
-        valid_reasons = [r.value for r in AppointmentReason]
-        if v not in valid_reasons:
-            raise ValueError(f"Invalid reason.")
+        # Admin reason may be a standard AppointmentReason or a free-text
+        # treatment name captured via the "Other" option.
+        if not v or not v.strip():
+            raise ValueError("Reason is required.")
+        v = v.strip()
+        if len(v) > MAX_TREATMENT_LEN:
+            raise ValueError("Reason must not exceed 100 characters.")
         return v
 
     @field_validator("treatments")
     @classmethod
     def validate_treatments(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        if v is not None:
-            valid_reasons = [r.value for r in AppointmentReason]
-            for treatment in v:
-                if treatment not in valid_reasons:
-                    raise ValueError(f"Invalid treatment: {treatment}")
-        return v
+        return _sanitize_treatments(v)
 
     @field_validator("teeth")
     @classmethod
@@ -199,21 +230,20 @@ class AppointmentUpdate(BaseModel):
     @field_validator("reason")
     @classmethod
     def validate_reason(cls, v: Optional[str]) -> Optional[str]:
+        # Admin reason may be a standard AppointmentReason or a free-text
+        # treatment name captured via the "Other" option.
         if v is not None:
-            valid_reasons = [r.value for r in AppointmentReason]
-            if v not in valid_reasons:
-                raise ValueError("Invalid reason.")
+            v = v.strip()
+            if not v:
+                raise ValueError("Reason must not be empty.")
+            if len(v) > MAX_TREATMENT_LEN:
+                raise ValueError("Reason must not exceed 100 characters.")
         return v
 
     @field_validator("treatments")
     @classmethod
     def validate_treatments(cls, v: Optional[List[str]]) -> Optional[List[str]]:
-        if v is not None:
-            valid_reasons = [r.value for r in AppointmentReason]
-            for treatment in v:
-                if treatment not in valid_reasons:
-                    raise ValueError(f"Invalid treatment: {treatment}")
-        return v
+        return _sanitize_treatments(v)
 
     @field_validator("teeth")
     @classmethod
